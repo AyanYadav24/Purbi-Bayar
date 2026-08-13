@@ -1,18 +1,26 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import MusicPlayer from "@/components/MusicPlayer";
+import dynamic from "next/dynamic";
 import ModeToggle from "@/components/ModeToggle";
 import StationLabel from "@/components/StationLabel";
-import { songs } from "@/data/songs";
-import { chhathSongs } from "@/data/chhathSongs";
+import { songs as seedSongs } from "@/data/songs";
+import { chhathSongs as seedChhathSongs } from "@/data/chhathSongs";
 
 const PARALLAX_MAX_PX = 14;
+
+// Picks a random starting song on mount — must be client-only, since
+// server- and client-rendered random picks would otherwise mismatch.
+const MusicPlayer = dynamic(() => import("@/components/MusicPlayer"), {
+  ssr: false,
+});
 
 export default function Home() {
   const [loaded, setLoaded] = useState(false);
   const [isChhath, setIsChhath] = useState(false);
   const [parallax, setParallax] = useState({ x: 0, y: 0 });
+  const [songs, setSongs] = useState(seedSongs);
+  const [chhathSongs, setChhathSongs] = useState(seedChhathSongs);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -20,6 +28,21 @@ export default function Home() {
     }, 100);
 
     return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    fetch("/api/songs")
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data.regular)) {
+          setSongs(data.regular);
+        }
+
+        if (Array.isArray(data.chhath)) {
+          setChhathSongs(data.chhath);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -140,7 +163,6 @@ export default function Home() {
       <MusicPlayer
         key={isChhath ? "chhath" : "regular"}
         songs={isChhath ? chhathSongs : songs}
-        mode={isChhath ? "chhath" : "regular"}
       />
     </main>
   );

@@ -89,30 +89,18 @@ function loadYouTubeApi(): Promise<YTNamespace> {
 
 type MusicPlayerProps = {
   songs: Song[];
-  mode: "regular" | "chhath";
 };
 
-export default function MusicPlayer({ songs, mode }: MusicPlayerProps) {
+export default function MusicPlayer({ songs }: MusicPlayerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayer | null>(null);
   const isPlayingRef = useRef(false);
-  const storageKey = `purbi-bayar-song-${mode}`;
 
-  const [currentIndex, setCurrentIndex] = useState(() => {
-    if (typeof window === "undefined") {
-      return 0;
-    }
-
-    const savedIndex = localStorage.getItem(storageKey);
-
-    if (!savedIndex) {
-      return 0;
-    }
-
-    const index = Number(savedIndex);
-
-    return index >= 0 && index < songs.length ? index : 0;
-  });
+  // A new random song each time this mounts — on first load and on every
+  // mode switch (MusicPlayer remounts via `key` when the mode changes).
+  const [currentIndex, setCurrentIndex] = useState(() =>
+    Math.floor(Math.random() * songs.length)
+  );
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -130,22 +118,19 @@ export default function MusicPlayer({ songs, mode }: MusicPlayerProps) {
   }, []);
 
 
-  const currentSong = songs[currentIndex];
+  // Guard against the live song list shrinking (e.g. an admin removes a
+  // song) while currentIndex still points past the new end.
+  useEffect(() => {
+    if (currentIndex >= songs.length) {
+      setCurrentIndex(0);
+    }
+  }, [songs.length, currentIndex]);
+
+  const currentSong = songs[currentIndex] ?? songs[0];
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
-
-  // --------------------------------------------------
-  // Remember selected song
-  // --------------------------------------------------
-
-  useEffect(() => {
-    localStorage.setItem(
-      storageKey,
-      String(currentIndex)
-    );
-  }, [currentIndex, storageKey]);
 
   // --------------------------------------------------
   // Create the hidden YouTube player once
