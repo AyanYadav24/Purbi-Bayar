@@ -23,4 +23,92 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M3 2 L3 20 L8 16 L11 22 L14 20.5 L11 14.5 L18 14.5 Z' fill='%23FBBF24' stroke='%233a1a05' stroke-width='1.2' stroke-linejoin='round'/%3E%3C/svg%3E")
+    2 2, auto;
+}
+
+/* Golden cursor for interactive elements — redeclared after Tailwind's
+   import so it wins over the utility of the same name */
+.cursor-pointer {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='%23FBBF24' stroke='%233a1a05' stroke-width='1' stroke-linejoin='round'%3E%3Crect x='9' y='2' width='4' height='11' rx='2'/%3E%3Crect x='13' y='3.5' width='3.4' height='9.5' rx='1.7'/%3E%3Crect x='16.2' y='5' width='3' height='8' rx='1.5'/%3E%3Crect x='6' y='11' width='13.5' height='9' rx='3'/%3E%3Crect x='2' y='13' width='6' height='4.2' rx='2'/%3E%3C/g%3E%3C/svg%3E")
+    11 3, pointer;
+}
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 9999px;
+  background: rgba(28, 14, 10, 0.7);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 9px;
+  height: 9px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fbe3a1, #d9a441 60%, #9c6f1f 100%);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+}
+
+input[type="range"]::-moz-range-track {
+  height: 3px;
+  border-radius: 9999px;
+  background: rgba(28, 14, 10, 0.7);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 9px;
+  height: 9px;
+  border: none;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fbe3a1, #d9a441 60%, #9c6f1f 100%);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+}
+
+.grain {
+  position: absolute;
+  inset: -50%;
+  width: 200%;
+  height: 200%;
+
+  background-image: url("/noise.png");
+  background-repeat: repeat;
+  background-size: 180px 180px;
+
+  animation: grain 0.25s steps(2) infinite;
+}
+
+@keyframes grain {
+  0% {
+    transform: translate(0, 0);
+  }
+
+  20% {
+    transform: translate(-3%, 2%);
+  }
+
+  40% {
+    transform: translate(2%, -3%);
+  }
+
+  60% {
+    transform: translate(3%, 2%);
+  }
+
+  80% {
+    transform: translate(-2%, -2%);
+  }
+
+  100% {
+    transform: translate(0, 0);
+  }
 }
