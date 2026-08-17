@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import ModeToggle from "@/components/ModeToggle";
 import StationLabel from "@/components/StationLabel";
@@ -8,6 +8,32 @@ import { songs as seedSongs } from "@/data/songs";
 import { chhathSongs as seedChhathSongs } from "@/data/chhathSongs";
 
 const PARALLAX_MAX_PX = 14;
+type Mode = "regular" | "chhath";
+
+const MODE_BACKGROUND_ASSETS: Record<Mode, string[]> = {
+  regular: ["/background.png", "/background-mobile.png"],
+  chhath: ["/chhath-puja-desktop.png", "/chhath-puja-mobile.png"],
+};
+
+function preloadImage(source: string): Promise<void> {
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () => resolve();
+    image.onerror = () => resolve();
+    image.src = source;
+  });
+}
+
+function createBackgroundPreloads(): Record<Mode, Promise<void>> {
+  return {
+    regular: Promise.all(MODE_BACKGROUND_ASSETS.regular.map(preloadImage)).then(
+      () => undefined
+    ),
+    chhath: Promise.all(MODE_BACKGROUND_ASSETS.chhath.map(preloadImage)).then(
+      () => undefined
+    ),
+  };
+}
 
 // Picks a random starting song on mount — must be client-only, since
 // server- and client-rendered random picks would otherwise mismatch.
@@ -21,6 +47,17 @@ export default function Home() {
   const [parallax, setParallax] = useState({ x: 0, y: 0 });
   const [songs, setSongs] = useState(seedSongs);
   const [chhathSongs, setChhathSongs] = useState(seedChhathSongs);
+  const backgroundPreloadsRef = useRef<Record<Mode, Promise<void>> | null>(
+    null
+  );
+
+  const getBackgroundPreloads = () => {
+    if (!backgroundPreloadsRef.current) {
+      backgroundPreloadsRef.current = createBackgroundPreloads();
+    }
+
+    return backgroundPreloadsRef.current;
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -29,6 +66,23 @@ export default function Home() {
 
     return () => clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    // Start fetching the inactive mode as soon as the page becomes interactive.
+    // On the first switch we keep the current scene visible until it is ready.
+    getBackgroundPreloads();
+  }, []);
+
+  const handleModeChange = (nextIsChhath: boolean) => {
+    if (nextIsChhath === isChhath) {
+      return;
+    }
+
+    const mode: Mode = nextIsChhath ? "chhath" : "regular";
+    void getBackgroundPreloads()[mode].then(() => {
+      setIsChhath(nextIsChhath);
+    });
+  };
 
   useEffect(() => {
     fetch("/api/songs")
@@ -157,7 +211,7 @@ export default function Home() {
       <StationLabel isChhath={isChhath} />
 
       {/* Mode toggle */}
-      <ModeToggle isChhath={isChhath} onChange={setIsChhath} />
+      <ModeToggle isChhath={isChhath} onChange={handleModeChange} />
 
       {/* Music player */}
       <MusicPlayer

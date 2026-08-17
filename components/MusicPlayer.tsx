@@ -32,15 +32,23 @@ interface YTPlayerEvent {
   data: YTPlayerStateValue;
 }
 
+interface YTPlayerErrorEvent {
+  target: YTPlayer;
+  data: number;
+}
+
 interface YTNamespace {
   Player: new (
     element: HTMLElement,
     options: {
       videoId: string;
+      width?: number;
+      height?: number;
       playerVars?: Record<string, number | string>;
       events?: {
         onReady?: (event: YTPlayerEvent) => void;
         onStateChange?: (event: YTPlayerEvent) => void;
+        onError?: (event: YTPlayerErrorEvent) => void;
       };
     }
   ) => YTPlayer;
@@ -61,6 +69,28 @@ declare global {
 }
 
 let ytApiPromise: Promise<YTNamespace> | null = null;
+
+function playbackNumber(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : 0;
+}
+
+function hasPlayerApi(value: unknown): value is YTPlayer {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+
+  const player = value as Partial<YTPlayer>;
+  return (
+    typeof player.playVideo === "function" &&
+    typeof player.pauseVideo === "function" &&
+    typeof player.loadVideoById === "function" &&
+    typeof player.seekTo === "function" &&
+    typeof player.getCurrentTime === "function" &&
+    typeof player.getDuration === "function"
+  );
+}
 
 function loadYouTubeApi(): Promise<YTNamespace> {
   if (window.YT?.Player) {
@@ -95,6 +125,10 @@ export default function MusicPlayer({ songs }: MusicPlayerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayer | null>(null);
   const isPlayingRef = useRef(false);
+  const playRequestedRef = useRef(false);
+  const songCountRef = useRef(songs.length);
+  const currentSongRef = useRef<Song | null>(songs[0] ?? null);
+  const loadingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // A new random song each time this mounts — on first load and on every
   // mode switch (MusicPlayer remounts via `key` when the mode changes).
@@ -129,11 +163,48 @@ export default function MusicPlayer({ songs }: MusicPlayerProps) {
   const currentSong = songs[currentIndex] ?? songs[0];
 
   useEffect(() => {
+    songCountRef.current = songs.length;
+    currentSongRef.current = currentSong ?? null;
+  }, [songs.length, currentSong]);
+
+  useEffect(() => {
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
 
+  const clearLoadingTimeout = useCallback(() => {
+    if (loadingTimeoutRef.current) {
+      clearTimeout(loadingTimeoutRef.current);
+      loadingTimeoutRef.current = null;
+    }
+  }, []);
+
+  const skipUnavailableSong = useCallback(() => {
+    clearLoadingTimeout();
+    playTuningSound();
+    setIsChangingSong(true);
+
+    setTimeout(() => {
+      setCurrentIndex((previous) => {
+        const count = songCountRef.current;
+        return count > 0 ? (previous + 1) % count : 0;
+      });
+      setIsChangingSong(false);
+    }, 180);
+  }, [clearLoadingTimeout]);
+
+  const startLoadingTimeout = useCallback(() => {
+    clearLoadingTimeout();
+
+    loadingTimeoutRef.current = setTimeout(() => {
+      // Restricted embeds can buffer indefinitely without emitting an error.
+      if (isPlayingRef.current) {
+        skipUnavailableSong();
+      }
+    }, 15_000);
+  }, [clearLoadingTimeout, skipUnavailableSong]);
+
   // --------------------------------------------------
-  // Create the hidden YouTube player once
+  // Create the embedded YouTube player once
   // --------------------------------------------------
 
   useEffect(() => {
@@ -150,8 +221,10 @@ export default function MusicPlayer({ songs }: MusicPlayerProps) {
         return;
       }
 
-      playerRef.current = new YT.Player(container, {
-        videoId: songs[currentIndex].youtubeId,
+      new YT.Player(container, {
+        videoId: currentSongRef.current?.youtubeId ?? "",
+        width: 200,
+        height: 200,
         playerVars: {
           controls: 0,
           disablekb: 1,
@@ -160,46 +233,60 @@ export default function MusicPlayer({ songs }: MusicPlayerProps) {
         },
         events: {
           onReady: (event) => {
-            setDuration(event.target.getDuration());
+            // The constructor returns before the IFrame API has attached its
+            // command methods. Keep the ref empty until this callback.
+            if (!hasPlayerApi(event.target)) {
+              return;
+            }
 
-            if (isPlayingRef.current) {
+            playerRef.current = event.target;
+            setDuration(playbackNumber(event.target.getDuration()));
+
+            const latestSong = currentSongRef.current;
+            if (latestSong) {
+              event.target.loadVideoById(latestSong.youtubeId);
+            }
+
+            if (playRequestedRef.current || isPlayingRef.current) {
               event.target.playVideo();
             }
           },
           onStateChange: (event) => {
+            if (!hasPlayerApi(event.target)) {
+              return;
+            }
+
             if (event.data === YT.PlayerState.PLAYING) {
+              clearLoadingTimeout();
+              playRequestedRef.current = true;
               setIsPlaying(true);
-              setDuration(event.target.getDuration());
+              setDuration(playbackNumber(event.target.getDuration()));
+            } else if (event.data === YT.PlayerState.BUFFERING) {
+              startLoadingTimeout();
             } else if (
               event.data === YT.PlayerState.PAUSED
             ) {
+              clearLoadingTimeout();
+              playRequestedRef.current = false;
               setIsPlaying(false);
             } else if (
               event.data === YT.PlayerState.ENDED
             ) {
-              playTuningSound();
-              setIsChangingSong(true);
-
-              setTimeout(() => {
-                setCurrentIndex(
-                  (prev) => (prev + 1) % songs.length
-                );
-
-                setTimeout(() => {
-                  setIsChangingSong(false);
-                }, 50);
-              }, 180);
+              skipUnavailableSong();
             }
           },
+          onError: () => skipUnavailableSong(),
         },
       });
     });
 
     return () => {
       cancelled = true;
+      playerRef.current = null;
+      clearLoadingTimeout();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [clearLoadingTimeout, skipUnavailableSong, startLoadingTimeout]);
 
   // --------------------------------------------------
   // Load current song when it changes
@@ -208,19 +295,20 @@ export default function MusicPlayer({ songs }: MusicPlayerProps) {
   useEffect(() => {
     const player = playerRef.current;
 
-    if (!player) {
+    if (!hasPlayerApi(player)) {
       return;
     }
 
     setCurrentTime(0);
     setDuration(0);
+    clearLoadingTimeout();
 
     player.loadVideoById(currentSong.youtubeId);
 
     if (!isPlayingRef.current) {
       player.pauseVideo();
     }
-  }, [currentIndex, currentSong.youtubeId]);
+  }, [currentIndex, currentSong.youtubeId, clearLoadingTimeout]);
 
   // --------------------------------------------------
   // Poll playback progress while playing
@@ -234,12 +322,12 @@ export default function MusicPlayer({ songs }: MusicPlayerProps) {
     const interval = setInterval(() => {
       const player = playerRef.current;
 
-      if (!player) {
+      if (!hasPlayerApi(player)) {
         return;
       }
 
-      setCurrentTime(player.getCurrentTime());
-      setDuration(player.getDuration());
+      setCurrentTime(playbackNumber(player.getCurrentTime()));
+      setDuration(playbackNumber(player.getDuration()));
     }, 250);
 
     return () => clearInterval(interval);
@@ -252,13 +340,20 @@ export default function MusicPlayer({ songs }: MusicPlayerProps) {
   const togglePlay = useCallback(() => {
     const player = playerRef.current;
 
-    if (!player) {
+    if (!hasPlayerApi(player)) {
+      // Remember an early click and start playback as soon as YouTube is
+      // ready, rather than attempting to call methods on its placeholder.
+      playRequestedRef.current = true;
+      isPlayingRef.current = true;
+      setIsPlaying(true);
       return;
     }
 
     if (isPlaying) {
+      playRequestedRef.current = false;
       player.pauseVideo();
     } else {
+      playRequestedRef.current = true;
       player.playVideo();
     }
   }, [isPlaying]);
@@ -369,7 +464,7 @@ export default function MusicPlayer({ songs }: MusicPlayerProps) {
   ) => {
     const player = playerRef.current;
 
-    if (!player) {
+    if (!hasPlayerApi(player)) {
       return;
     }
 
@@ -398,6 +493,12 @@ export default function MusicPlayer({ songs }: MusicPlayerProps) {
       .padStart(2, "0")}`;
   };
 
+  const progressDuration = playbackNumber(duration);
+  const progressTime = Math.min(
+    playbackNumber(currentTime),
+    progressDuration
+  );
+
   // --------------------------------------------------
   // UI
   // --------------------------------------------------
@@ -406,7 +507,7 @@ export default function MusicPlayer({ songs }: MusicPlayerProps) {
     <>
       {/* Hidden YouTube player — must stay attached & non-zero size, can't be display:none */}
       <div
-        className="pointer-events-none fixed left-0 top-0 h-px w-px overflow-hidden opacity-0"
+        className="pointer-events-none fixed -left-[220px] top-0 h-[200px] w-[200px] overflow-hidden"
         aria-hidden="true"
       >
         <div ref={containerRef} />
@@ -664,8 +765,8 @@ export default function MusicPlayer({ songs }: MusicPlayerProps) {
                   <input
                     type="range"
                     min="0"
-                    max={duration || 0}
-                    value={currentTime}
+                    max={progressDuration}
+                    value={progressTime}
                     onChange={handleSeek}
                     aria-label="Song progress"
                     className="
@@ -689,7 +790,7 @@ export default function MusicPlayer({ songs }: MusicPlayerProps) {
                     text-white/45
                   "
                 >
-                  {formatTime(currentTime)} / {formatTime(duration)}
+                  {formatTime(progressTime)} / {formatTime(progressDuration)}
                 </span>
 
               </div>
